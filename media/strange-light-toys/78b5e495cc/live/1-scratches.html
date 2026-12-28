@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The castle in the scratches</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0a09;color:#e9e2d4;font:15px/1.45 Georgia,"Iowan Old Style",serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+  #side{position:fixed;right:0;top:0;bottom:0;width:min(330px,38vw);padding:26px 28px 20px 18px;box-sizing:border-box;overflow:auto;
+        background:linear-gradient(90deg,rgba(11,10,9,0),rgba(11,10,9,.82) 14%)}
+  h1{font-size:25px;line-height:1.15;font-weight:normal;margin:0 0 8px}
+  p{margin:0 0 9px;color:#c9c0ae}
+  label{display:block;margin:9px 0 0;font-size:15px;color:#e9e2d4}
+  label small{float:right;color:#a99c83;font-size:13px}
+  input[type=range]{width:100%;accent-color:#d6a75a;margin:4px 0 0}
+  .row{display:flex;gap:8px;margin:4px 0 6px}
+  button{flex:1;font:inherit;font-size:15px;color:#e9e2d4;background:#241e16;border:1px solid #57462b;border-radius:6px;padding:7px 4px;cursor:pointer}
+  button:hover{background:#33291b} button.on{background:#d6a75a;color:#1a1208;border-color:#d6a75a}
+  button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #f3d9a4;outline-offset:2px}
+  .live{border-top:1px solid #3a3023;margin-top:11px;padding-top:9px;font-size:15px}
+  a{color:#e0b56c}
+
+  @media(max-width:700px){canvas,canvas#c{position:fixed;inset:0 0 auto 0;height:54%}#side{left:0;right:0;top:54%;bottom:0;width:auto;padding:12px 16px;background:none;border-top:1px solid #3a3023}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="side">
+  <h1>The castle in the scratches</h1>
+  <p>A flat steel plate with curved scratches in it. Nothing else. Move the mouse or a finger to carry the lamp around the rim, and see what stands inside the metal.</p>
+  <div class="row" id="shapes"><button data-m="castle" class="on">Castle</button><button data-m="rose">Rose</button><button data-m="knot">Knot</button></div>
+  <label>Show me the bare scratches <small id="v1"></small><input id="s1" type="range" min="0" max="1" step=".01" value="0.06"></label>
+  <label>Number of scratches <small id="v2"></small><input id="s2" type="range" min="300" max="16000" step="100" value="11000"></label>
+  <label>How deep it stands <small id="v3"></small><input id="s3" type="range" min="0" max="1.6" step=".02" value="1"></label>
+  <label>Size of the lamp <small id="v4"></small><input id="s4" type="range" min="0.6" max="14" step=".1" value="2"></label>
+  <p style="margin-top:14px">Wheel to go closer. Each scratch is a piece of a circle and shines at one spot only. Move the lamp and that spot slides: far on a wide scratch, little on a tight one. Your eye reads the difference as depth.</p>
+  <p style="font-size:14px"><a href="index.html">Back to all three</a></p>
+</div>
+<script>
+"use strict";
+const SIDE=()=>innerWidth<700?0:Math.min(330,innerWidth*.38);
+const cv=document.getElementById('c'), gl=cv.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true});
+if(!gl){document.body.innerHTML='<p style="padding:40px">This page needs a browser with WebGL 2.</p>';throw 0}
+const $=i=>document.getElementById(i);
+const MAXA=1.05, BINS=32;           // the scratches run 60 degrees to each side
+/* ---------- shapes, made of lines (scratches) and triangles (what hides what) ---------- */
+function rng(s){return()=>((s=Math.imul(s^s>>>15,s|1),s^=s+Math.imul(s^s>>>7,s|61),(s^s>>>14)>>>0)/4294967296)}
+function Shape(){const L=[],T=[];return{L,T,
+  line(a,b,w=1){L.push([a,b,w])},
+  poly(ps,w=1){for(let i=1;i<ps.length;i++)L.push([ps[i-1],ps[i],w])},
+  tri(a,b,c){T.push([a,b,c])},quad(a,b,c,d){T.push([a,b,c],[a,c,d])}}}
+function castle(){
+  const S=Shape(),R=rng(77),P=(r,a,y,cx=0,cz=0)=>[cx+r*Math.cos(a),y,cz+r*Math.sin(a)],TAU=Math.PI*2;
+  function cyl(cx,cz,r,y0,y1,n,rings){
+    for(let i=0;i<n;i++){const a=i/n*TAU;S.line(P(r,a,y0,cx,cz),P(r,a,y1,cx,cz),.55)}
+    for(const f of rings){const y=y0+(y1-y0)*f,ps=[];for(let i=0;i<=36;i++)ps.push(P(r,i/36*TAU,y,cx,cz));S.poly(ps)}
+    for(let i=0;i<20;i++){const a=i/20*TAU,b=(i+1)/20*TAU;S.quad(P(r,a,y0,cx,cz),P(r,b,y0,cx,cz),P(r,b,y1,cx,cz),P(r,a,y1,cx,cz));
+      S.tri(P(r,a,y1,cx,cz),P(r,b,y1,cx,cz),[cx,y1,cz])}}
+  function crown(cx,cz,r,y,n,h){for(let i=0;i<n;i++){const a=i/n*TAU,b=(i+.55)/n*TAU,ps=[P(r,a,y,cx,cz)];
+      for(let k=0;k<=4;k++)ps.push(P(r,a+(b-a)*k/4,y+h,cx,cz));ps.push(P(r,b,y,cx,cz));S.poly(ps);
+      S.quad(P(r,a,y,cx,cz),P(r,b,y,cx,cz),P(r,b,y+h,cx,cz),P(r,a,y+h,cx,cz))}}
+  function cone(cx,cz,r,y0,y1,n){for(let i=0;i<n;i++){const a=i/n*TAU;S.line(P(r,a,y0,cx,cz),[cx,y1,cz],.8)}
+    for(const f of [0,.22,.45,.68]){const ps=[];for(let i=0;i<=30;i++)ps.push(P(r*(1-f),i/30*TAU,y0+(y1-y0)*f,cx,cz));S.poly(ps,f?0.6:1.2)}
+    for(let i=0;i<18;i++){const a=i/18*TAU,b=(i+1)/18*TAU;S.tri(P(r,a,y0,cx,cz),P(r,b,y0,cx,cz),[cx,y1,cz])}
+    S.line([cx,y1,cz],[cx,y1+.13,cz],1.4);S.poly([[cx,y1+.13,cz],[cx+.11,y1+.10,cz+.02],[cx,y1+.065,cz]],1.6)}
+  function windows(cx,cz,r,y,n,o){for(let i=0;i<n;i++){const a=o+i/n*TAU,w=.022/r;S.poly([P(r*1.01,a-w,y,cx,cz),P(r*1.01,a-w,y+.055,cx,cz),P(r*1.01,a,y+.085,cx,cz),P(r*1.01,a+w,y+.055,cx,cz),P(r*1.01,a+w,y,cx,cz),P(r*1.01,a-w,y,cx,cz)],2.4)}}
+  function wall(A,B,y0,y1){const n=9,ps=[];for(let i=0;i<n;i++){const u=i/n,v=(i+.55)/n,q=t=>[A[0]+(B[0]-A[0])*t,0,A[1]+(B[1]-A[1])*t];
+        const a=q(u),b=q(v),c=q((i+1)/n);ps.push([a[0],y1+.045,a[2]],[b[0],y1+.045,b[2]],[b[0],y1,b[2]],[c[0],y1,c[2]])}
+      S.poly(ps);S.line([A[0],y0,A[1]],[B[0],y0,B[1]],.8);
+      for(let k=1;k<5;k++){const y=y0+(y1-y0)*k/5;for(let j=0;j<7;j++){if(R()<.35)continue;const u=j/7+R()*.05,v=u+.09;S.line([A[0]+(B[0]-A[0])*u,y,A[1]+(B[1]-A[1])*u],[A[0]+(B[0]-A[0])*v,y,A[1]+(B[1]-A[1])*v],.8)}}
+      S.quad([A[0],y0,A[1]],[B[0],y0,B[1]],[B[0],y1,B[1]],[A[0],y1,A[1]])}
+  // the crag
+  const lv=7,hill=[],nn=40;for(let k=0;k<=lv;k++){const f=k/lv,ring=[];for(let i=0;i<nn;i++){const a=i/nn*TAU,
+      rough=.09*Math.sin(3*a+1.3+f*2)+.06*Math.sin(7*a+f*5)+.035*Math.sin(13*a-f*9);ring.push(P((.66+.20*Math.pow(f,1.5))*(1+rough*(.25+f)),a,-f*.52))}hill.push(ring)}
+  for(let k=0;k<=lv;k++){S.poly([...hill[k],hill[k][0]],k?.4:.9);if(k)for(let i=0;i<nn;i++){const j=(i+1)%nn;S.quad(hill[k-1][i],hill[k-1][j],hill[k][j],hill[k][i]);if(i%2==0)S.line(hill[k-1][i],hill[k][(i+(k%2))%nn],.4)}}
+  for(let i=0;i<nn;i++)S.tri(hill[0][i],hill[0][(i+1)%nn],[0,0,0]);
+  const hs=[.46,.58,.42,.52,.62],pos=[];for(let i=0;i<5;i++){const a=.35+i/5*TAU;pos.push([.5*Math.cos(a),.5*Math.sin(a)])}
+  pos.forEach((p,i)=>{cyl(p[0],p[1],.105,0,hs[i],10,[0,.5,1]);if(i%2)cone(p[0],p[1],.135,hs[i],hs[i]+.34,12);else{cyl(p[0],p[1],.125,hs[i],hs[i]+.05,14,[0,1]);crown(p[0],p[1],.125,hs[i]+.05,8,.05)}windows(p[0],p[1],.105,hs[i]*.62,5,.4)});
+  for(let i=0;i<5;i++)wall(pos[i],pos[(i+1)%5],0,.27);
+  cyl(0,0,.2,0,.86,14,[0,.33,.66,1]);cyl(0,0,.235,.86,.93,18,[0,1]);crown(0,0,.235,.93,12,.06);cyl(.02,0,.12,.93,1.2,10,[0,1]);cone(.02,0,.155,1.2,1.62,14);
+  windows(0,0,.2,.6,7,.1);windows(0,0,.2,.32,7,.5);windows(.02,0,.12,1.04,5,.2);
+  cyl(-.17,.17,.075,0,1.02,9,[0,.5,1]);cone(-.17,.17,.1,1.02,1.3,10);
+  return {S,yaw:.45,pitch:.27,scale:.60,cy:.46};
+}
+function rose(){
+  const S=Shape(),N=19,TAU=Math.PI*2;
+  for(let i=0;i<N;i++){const o=Math.pow(i/(N-1),.9),a=i*2.39996+.4,L=.20+.66*o,e=1.42-1.2*o,wid=1.15-.50*o,base=.02+.06*o;
+    // one petal: narrow at the foot, broad above, lip rolled outward with a small point in the middle
+    const pt=(u,v)=>{const w=wid*Math.pow(Math.sin(Math.PI*(.06+v*.56)),.7),an=a+u*w,point=1-.13*Math.abs(u)**1.6*v-.05*Math.cos(u*5+i)*v*v*o;
+      const l=L*v*point,roll=Math.pow(v,6)*(.05+.10*o);
+      const r=base+l*Math.cos(e)+roll+.05*o*(1-u*u)*v,h=.42*(1-o)*.5+l*Math.sin(e)-roll*1.1+.10*o*u*u*v;
+      return[r*Math.cos(an),r*Math.sin(an),h]};
+    const rim=[];for(let k=2;k<=12;k++)rim.push(pt(-1,k/12));for(let k=1;k<=26;k++)rim.push(pt(-1+k/13,1));for(let k=11;k>=2;k--)rim.push(pt(1,k/12));S.poly(rim,3.2);
+    const lip=[];for(let k=0;k<=20;k++)lip.push(pt(-.93+k*.093,.93));S.poly(lip,.5);
+    for(let q=-4;q<=4;q++){const ps=[];for(let k=5;k<=11;k++)ps.push(pt(q/5*(1+.12*k/12),k/12*(1-.03*Math.abs(q))));S.poly(ps,.34)}
+    const g=11,G=[];for(let y=0;y<=g;y++){G.push([]);for(let x=0;x<=g;x++)G[y].push(pt(-1+2*x/g,y/g))}
+    for(let y=0;y<g;y++)for(let x=0;x<g;x++)S.quad(G[y][x],G[y][x+1],G[y+1][x+1],G[y+1][x])}
+  for(let q=0;q<3;q++){const a=q/3*TAU+.55,pt=(u,v)=>{const saw=1+.10*((v*11)%1),w=.27*Math.pow(Math.sin(Math.PI*Math.min(1,.05+.95*v)),.8)*saw,r=.42+.72*v;return[r*Math.cos(a)-u*w*Math.sin(a),r*Math.sin(a)+u*w*Math.cos(a),-.22-.16*v*v+.09*u*u]};
+    for(const u of[-1,0,1]){const ps=[];for(let k=0;k<=88;k++)ps.push(pt(u,k/88));S.poly(ps,u?1.6:2)}
+    for(let k=2;k<10;k++)for(const s of[-1,1])S.poly([pt(0,k/11),pt(s*.45,k/11+.05),pt(s*.9,k/11+.08)],.9);
+    for(let k=0;k<12;k++)S.quad(pt(-1,k/12),pt(1,k/12),pt(1,(k+1)/12),pt(-1,(k+1)/12))}
+  return{S,yaw:0,pitch:0,tilt:.38,scale:.70,cy:0};
+}
+function knot(){
+  const S=Shape(),n=260,m=12,r=.175,c=t=>[(2+Math.cos(3*t))*Math.cos(2*t)*.3,(2+Math.cos(3*t))*Math.sin(2*t)*.3,Math.sin(3*t)*.42],
+    sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const G=[];for(let i=0;i<=n;i++){const t=i/n*Math.PI*2,p=c(t),T=nm(sub(c(t+.01),c(t-.01))),B=nm(cr(T,[0,0,1])),N=cr(B,T),ring=[];
+    for(let j=0;j<=m;j++){const a=j/m*Math.PI*2+t*4,q=r*(1+.10*Math.cos(3*(a)));ring.push([0,1,2].map(k=>p[k]+q*(Math.cos(a)*N[k]+Math.sin(a)*B[k])))}G.push(ring)}
+  for(let i=0;i<n;i++)for(let j=0;j<m;j++)S.quad(G[i][j],G[i+1][j],G[i+1][j+1],G[i][j+1]);
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++)S.line(G[i][j],G[i+1][j],1);
+  for(let i=0;i<n;i+=4)S.poly(G[i],.6);
+  return{S,yaw:0,pitch:.0,tilt:.25,scale:.62,cy:0};
+}
+const makers={castle,rose,knot};
+let pts=null,tris=null,count=0,maskArr,posArr,wArr;
+function build(name){
+  const m=makers[name](),cy=Math.cos(m.yaw),sy=Math.sin(m.yaw),cp=Math.cos(m.pitch),sp=Math.sin(m.pitch),ct=Math.cos(m.tilt||0),st=Math.sin(m.tilt||0);
+  const X=p=>{let x=p[0],y=p[1]-m.cy,z=p[2];let x1=x*cy+z*sy,z1=-x*sy+z*cy;let y1=y*cp-z1*sp,z2=y*sp+z1*cp;
+    if(m.tilt){const y2=y1*ct+z2*st;z2=-y1*st+z2*ct;y1=y2}return[x1*m.scale,y1*m.scale,z2*m.scale]};
+  tris=m.S.T.map(t=>t.map(X));
+  const segs=m.S.L.map(l=>{const a=X(l[0]),b=X(l[1]);return[a,b,l[2],Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])*Math.sqrt(l[2])]});
+  let tot=0;const cum=segs.map(s=>tot+=s[3]);const N=16000,R=rng(5);posArr=new Float32Array(N*3);wArr=new Float32Array(N*2);
+  for(let i=0;i<N;i++){const u=((i*0.618033988749895)%1)*tot;let lo=0,hi=cum.length-1;while(lo<hi){const q=lo+hi>>1;cum[q]<u?lo=q+1:hi=q}
+    const s=segs[lo],f=R();for(let k=0;k<3;k++)posArr[i*3+k]=s[0][k]+(s[1][k]-s[0][k])*f;wArr[i*2]=.55+.45*Math.min(1.6,s[2]);wArr[i*2+1]=R()}
+  hide();upload();
+}
+function hide(){ // for 32 lamp positions, find which points stand behind something: there the scratch gets a gap
+  const D=+$('s3').value,N=posArr.length/3,G=300,Z=new Float32Array(G*G);maskArr=new Uint32Array(N);
+  for(let b=0;b<BINS;b++){const a=-MAXA+(b+.5)/BINS*2*MAXA,sx=Math.sin(a)*D,sc=(Math.cos(a)-1)*D;Z.fill(-9);
+    const m=v=>(v+1)*.5*G;
+    for(const t of tris){const q=t.map(p=>[m(p[0]+p[2]*sx),m(p[1]+p[2]*sc),p[2]]);
+      const x0=Math.max(0,Math.floor(Math.min(q[0][0],q[1][0],q[2][0]))),x1=Math.min(G-1,Math.ceil(Math.max(q[0][0],q[1][0],q[2][0]))),y0=Math.max(0,Math.floor(Math.min(q[0][1],q[1][1],q[2][1]))),y1=Math.min(G-1,Math.ceil(Math.max(q[0][1],q[1][1],q[2][1])));
+      const d=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[2][0]-q[0][0])*(q[1][1]-q[0][1]);if(Math.abs(d)<1e-6)continue;
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const px=x+.5-q[0][0],py=y+.5-q[0][1];const u=(px*(q[2][1]-q[0][1])-py*(q[2][0]-q[0][0]))/d,v=(py*(q[1][0]-q[0][0])-px*(q[1][1]-q[0][1]))/d;
+        if(u<0||v<0||u+v>1)continue;const z=q[0][2]+u*(q[1][2]-q[0][2])+v*(q[2][2]-q[0][2]);if(z>Z[y*G+x])Z[y*G+x]=z}}
+    for(let i=0;i<N;i++){const X=posArr[i*3],Y=posArr[i*3+1],q=posArr[i*3+2],x=Math.floor(m(X+q*sx)),y=Math.floor(m(Y+q*sc));
+      if(x<0||y<0||x>=G||y>=G||q>Z[y*G+x]-.018)maskArr[i]|=(1<<b)}}
+}
+/* ---------- drawing ---------- */
+function prog(v,f){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const o=gl.createShader(t);gl.shaderSource(o,'#version 300 es\nprecision highp float;precision highp int;\n'+s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);gl.attachShader(p,o)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw gl.getProgramInfoLog(p);const u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i).name;u[a]=gl.getUniformLocation(p,a)}return{p,u}}
+const arcP=prog(`
+layout(location=0) in vec2 aT; layout(location=1) in vec3 aP; layout(location=2) in vec2 aW; layout(location=3) in uint aM;
+uniform vec4 uV; uniform vec2 uPx; uniform float uA,uW,uD,uFull,uFat; out float vI; out float vS; out float vHue; out float vSeed; out vec2 vP;
+void main(){ float Z=aP.z*uD; vec2 c=vec2(aP.x,aP.y-Z);
+  float w=uW*(.75+.5*aW.y); float th=uFull>.5? aT.x*${MAXA.toFixed(3)} : clamp(uA+aT.x*2.4*w,-${MAXA.toFixed(3)},${MAXA.toFixed(3)});
+  vec2 n=vec2(sin(th),cos(th)), t=vec2(n.y,-n.x); vec2 p=c+Z*n;
+  float px=uV.w; p+= uFull>.5? vec2(0): t*aT.x*px*.9;
+  p+= n*aT.y*px*uFat;
+  float b=floor((th+${MAXA.toFixed(3)})/(2.*${MAXA.toFixed(3)})*${BINS}.); b=clamp(b,0.,${BINS-1}.);
+  float vis=float((aM>>uint(b))&1u);
+  vI=vis*aW.x*(uFull>.5?1.:exp(-pow(aT.x*2.4,2.)*.5)); vS=aT.y; vHue=(th-uA)/max(uW,.001); vSeed=aW.y;
+  vP=p; gl_Position=vec4((p*uV.z+uV.xy)*uPx,0,1); }`,`
+in float vI,vS,vHue,vSeed; in vec2 vP; uniform vec3 uCol; uniform float uGain,uFull; out vec4 o;
+void main(){ if(dot(vP,vP)>.619)discard; float e=exp(-vS*vS*3.2); vec3 c=uCol; if(uFull<.5){ vec3 hue=.5+.5*cos(6.283*(vSeed*.35+vec3(.0,.33,.67))+vHue*.8); c=mix(uCol,uCol*(.55+.9*hue),.30);} o=vec4(c*vI*e*uGain,1); }`);
+const discP=prog(`layout(location=0) in vec2 a; out vec2 v; void main(){v=a;gl_Position=vec4(a,0,1);}`,`
+in vec2 v; out vec4 o; uniform vec4 uV; uniform vec2 uPx; uniform float uA,uH,uShow,uT; uniform sampler2D uS; uniform vec2 uRes;
+float h1(float n){return fract(sin(n*127.1)*43758.5453);} float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float ns(float x){float i=floor(x);return mix(h1(i),h1(i+1.),smoothstep(0.,1.,fract(x)));}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float cone(vec2 d,float w){float a=atan(d.x,d.y)-uA; a=mod(a+1.5708,3.14159)-1.5708; return exp(-a*a/(w*w));}
+void main(){ vec2 p=(v/uPx-uV.xy)/uV.z; float r=length(p); vec2 d=p/max(r,1e-4); float px=uV.w;
+  vec2 L=vec2(sin(uA),cos(uA)); vec2 lamp=L*1.13; float ld=length(p-lamp);
+  vec3 lampC=vec3(1.,.74,.42);
+  // the table: dark worn wood, lit by the lamp
+  vec2 q=p*mat2(.96,.28,-.28,.96); float g=n2(vec2(q.x*3.,q.y*46.))*.6+n2(vec2(q.x*9.,q.y*160.))*.4; float plank=smoothstep(.0,.012,abs(fract(q.y*1.7+.2)-.5)*.6);
+  vec3 col=vec3(.075,.045,.026)*(.45+.9*g)*mix(.35,1.,plank);
+  col*= .16+2.1*exp(-ld*2.1); float sh=smoothstep(.98,1.16,length(p+L*.045)); col*=mix(.18,1.,sh);
+  if(r<1.){ float rid=ns(r*900.)*.6+ns(r*2600.)*.4;
+    vec3 steel=vec3(.50,.56,.62);
+    float band=smoothstep(.795,.80,r)*(1.-smoothstep(.955,.96,r));
+    // two crossing engraved waves around the rim
+    float an=atan(p.x,p.y); float k=22.; float y=(r-.877)/.050; float s1=sin(an*k), s2=-s1; float sl=cos(an*k)*k*.05/r; float wd=.24*sqrt(1.+sl*sl);
+    float a1=abs(y-s1)/wd, a2=abs(y-s2)/wd; float over=step(0.,cos(an*k)*1.); float d1=min(a1,9.),d2=min(a2,9.);
+    float top=mix(d2,d1,over), bot=mix(d1,d2,over); float str=top<1.45?top:bot; float on=1.-smoothstep(.85,1.,str); float gap=smoothstep(1.,1.45,top); on*= top<1.45?1.:gap;
+    float edge=(1.-smoothstep(.0,.35,abs(str-.95)));
+    float sheen=cone(d,.16+.22*rid)*(.35+.65*rid); float wide=cone(d,.75);
+    vec3 rim=steel*(.035+.05*wide+ .95*sheen); rim*= mix(.42,1.25,on)*(1.-.45*edge);
+    rim=mix(rim,rim*vec3(1.25,1.0,.68),on*.75);
+    // the plain field in the middle
+    float blob=exp(-dot(p-L*.62,p-L*.62)*1.9); float smear=n2(p*2.3+3.)*.5+n2(p*7.)*.25;
+    vec3 fld=vec3(.030,.036,.043)+steel*(.050*blob*(.5+smear)+.018*sheen)+vec3(.012,.009,.005)*exp(-ld*1.2);
+    vec3 c=mix(fld,rim,band);
+    for(int i=0;i<3;i++){float R=i==0?.7975:(i==1?.9575:.992); float w=i==2?.010:.0035; float e=(r-R)/w; float b=exp(-e*e); c+=steel*b*(.05+ .75*pow(max(0.,dot(d,L)*(i==1?-1.:1.)*.5+.5),6.)); c*=1.-.55*exp(-pow(e-1.8,2.));}
+    vec3 s=texture(uS,gl_FragCoord.xy/uRes).rgb; c+=s*steel*(uShow*1.7)*(r<.8?1.:0.);
+    col=mix(col,c,smoothstep(1.,1.-px*1.5,r)); }
+  // the lamp
+  float fl=.93+.07*sin(uT*9.)*sin(uT*5.3); col+=lampC*fl*(exp(-ld*ld*2600.)*3.+exp(-ld*22.)*.65+exp(-ld*5.)*.07);
+  col=col/(1.+col*.35); o=vec4(pow(max(col,0.),vec3(.4545)),1); }`);
+const quad=gl.createVertexArray();gl.bindVertexArray(quad);const qb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+const bP=gl.createBuffer(),bW=gl.createBuffer(),bM=gl.createBuffer();
+function strip(n){const v=gl.createVertexArray();gl.bindVertexArray(v);const a=[];for(let i=0;i<=n;i++){const t=-1+2*i/n;a.push(t,-1,t,1)}const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,bP);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(1,1);
+  gl.bindBuffer(gl.ARRAY_BUFFER,bW);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,2,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(2,1);
+  gl.bindBuffer(gl.ARRAY_BUFFER,bM);gl.enableVertexAttribArray(3);gl.vertexAttribIPointer(3,1,gl.UNSIGNED_INT,0,0);gl.vertexAttribDivisor(3,1);
+  return{v,n:(n+1)*2}}
+const shortS=strip(8),longS=strip(28);
+function upload(){gl.bindBuffer(gl.ARRAY_BUFFER,bP);gl.bufferData(gl.ARRAY_BUFFER,posArr,gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,bW);gl.bufferData(gl.ARRAY_BUFFER,wArr,gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,bM);gl.bufferData(gl.ARRAY_BUFFER,maskArr,gl.STATIC_DRAW);dirty=true}
+const tex=gl.createTexture(),fb=gl.createFramebuffer();let dirty=true,W=0,H=0,zoom=1,cx=0,cyy=0;
+let alpha=0,aim=0,height=.6,touched=false,t0=performance.now();
+function size(){const d=Math.min(devicePixelRatio||1,1.75),w=Math.round(innerWidth*d),h=Math.round(cv.clientHeight*d);if(w==W&&h==H)return;W=cv.width=w;H=cv.height=h;gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);dirty=true}
+function view(){const side=SIDE()*(W/innerWidth),free=W-side*.9,R=Math.min(free*.45,H*.435);const s=R*zoom;return{x:free*.5+cx*R*zoom,y:H*.468+cyy*R*zoom,s}}
+function setV(u,V){gl.uniform4f(u.uV,V.x-W/2,V.y-H/2,V.s,1/V.s);gl.uniform2f(u.uPx,2/W,2/H)}
+function arcs(st,V,full,fat,gain,col,n){gl.useProgram(arcP.p);const u=arcP.u;setV(u,V);gl.uniform1f(u.uA,alpha);gl.uniform1f(u.uW,+$('s4').value*Math.PI/180);gl.uniform1f(u.uD,+$('s3').value);gl.uniform1f(u.uFull,full);gl.uniform1f(u.uFat,fat);gl.uniform1f(u.uGain,gain);gl.uniform3f(u.uCol,...col);gl.bindVertexArray(st.v);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,st.n,n)}
+function frame(now){size();const t=(now-t0)/1000;if(!touched)aim=.72*Math.sin(t*.55+.5);alpha+=(aim-alpha)*.12;
+  const n=+$('s2').value,V=view(),dpr=W/innerWidth;gl.viewport(0,0,W,H);
+  if(dirty){gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);arcs(longS,V,1,.75*dpr,.20*Math.min(3,Math.sqrt(11000/n))*Math.min(2.5,zoom),[1,1,1],n);gl.bindFramebuffer(gl.FRAMEBUFFER,null);dirty=false}
+  gl.disable(gl.BLEND);gl.useProgram(discP.p);const u=discP.u;setV(u,V);gl.uniform1f(u.uA,alpha);gl.uniform1f(u.uH,height);gl.uniform1f(u.uT,t);gl.uniform1f(u.uShow,+$('s1').value);gl.uniform2f(u.uRes,W,H);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(u.uS,0);gl.bindVertexArray(quad);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);const g=Math.min(2.2,Math.pow(11000/n,.35));
+  arcs(shortS,V,0,1.15*dpr*Math.pow(zoom,.35),.40*g,[1,.90,.72],n);arcs(shortS,V,0,4.5*dpr*Math.pow(zoom,.35),.045*g,[1,.66,.34],n);
+  requestAnimationFrame(frame)}
+/* ---------- hands on ---------- */
+addEventListener('pointermove',e=>{if(e.target!==cv)return;touched=true;const V=view(),d=W/innerWidth;aim=Math.max(-1,Math.min(1,(e.clientX*d-V.x+cx*V.s)/(V.s/zoom)*1.02));});
+cv.addEventListener('wheel',e=>{e.preventDefault();const z0=zoom,V=view(),d=W/innerWidth;zoom=Math.max(1,Math.min(9,zoom*Math.exp(-e.deltaY*.0012)));const mx=(e.clientX*d-V.x)/V.s,my=((H-e.clientY*d)-V.y)/V.s;cx-=mx*(1-z0/zoom);cyy-=my*(1-z0/zoom);if(zoom<1.01){cx=cyy=0}dirty=true},{passive:false});
+const names=()=>{$('v1').textContent=Math.round($('s1').value*100)+'%';$('v2').textContent=(+$('s2').value).toLocaleString('en-GB');$('v3').textContent=(+$('s3').value).toFixed(2);$('v4').textContent=(+$('s4').value<1.5?'a spark':+$('s4').value<4?'a candle':+$('s4').value<8?'a window':'a grey sky')};
+for(const i of['s1','s2','s3','s4'])$(i).addEventListener('input',()=>{names();dirty=true;if(i=='s3'){clearTimeout(hide.t);hide.t=setTimeout(()=>{hide();upload()},120)}});
+$('shapes').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m)return;for(const b of $('shapes').children)b.classList.toggle('on',b===e.target);build(m)});
+addEventListener('resize',()=>dirty=true);
+names();build('castle');requestAnimationFrame(frame);
+</script>
+</body>
+</html>

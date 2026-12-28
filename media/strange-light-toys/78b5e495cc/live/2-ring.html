@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The walk baked into a ring</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070a;color:#dfe6ea;font:15px/1.45 Georgia,"Iowan Old Style",serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none} canvas:active{cursor:grabbing}
+  #side{position:fixed;right:0;top:0;bottom:0;width:min(330px,38vw);padding:26px 28px 20px 18px;box-sizing:border-box;overflow:auto;background:linear-gradient(90deg,rgba(5,7,10,0),rgba(5,7,10,.8) 14%)}
+  h1{font-size:25px;line-height:1.15;font-weight:normal;margin:0 0 8px}
+  p{margin:0 0 10px;color:#b4bfc6}
+  label{display:block;margin:9px 0 0;font-size:15px}
+  label small{float:right;color:#8796a0;font-size:13px}
+  input[type=range]{width:100%;accent-color:#7fd0e6;margin:3px 0 0}
+  .row{display:flex;gap:6px;margin:4px 0 4px}
+  button{flex:1;font:inherit;font-size:15px;color:#dfe6ea;background:#111a21;border:1px solid #2c414d;border-radius:6px;padding:7px 2px;cursor:pointer}
+  button:hover{background:#1a2731} button.on{background:#7fd0e6;color:#06222b;border-color:#7fd0e6}
+  button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #d6f4ff;outline-offset:2px}
+  .live{border-top:1px solid #22313b;margin-top:12px;padding-top:10px;font-size:15px}
+  a{color:#8fd6ea}
+
+  @media(max-width:700px){canvas,canvas#c{position:fixed;inset:0 0 auto 0;height:54%}#side{left:0;right:0;top:54%;bottom:0;width:auto;padding:12px 16px;background:none;border-top:1px solid #3a3023}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="side">
+  <h1>The walk baked into a ring</h1>
+  <p>The basket is solid and never changes shape. A thin blade of light cuts it, and the cut is a person walking. Drag to look around.</p>
+  <div class="row" id="moves"><button data-m="walk" class="on">Walk</button><button data-m="run">Run</button><button data-m="wheel">Cartwheel</button><button data-m="wolf">Wolf</button></div>
+  <label>Blades of light <small id="v1"></small><input id="s1" type="range" min="1" max="24" step="1" value="5"></label>
+  <label>How thick the light is <small id="v2"></small><input id="s2" type="range" min="0.2" max="100" step=".1" value="1.2"></label>
+  <label>Speed <small id="v3"></small><input id="s3" type="range" min="-2" max="2" step=".05" value="1"></label>
+  <label>How much of the basket shows <small id="v4"></small><input id="s4" type="range" min="0" max="1" step=".01" value=".16"></label>
+  <p style="margin-top:12px">Every thread is the path of one spot on the body, a knee, a heel, an ear, drawn once around the ring. One place on the ring is one moment. Slide the light and time runs.</p>
+  <p style="font-size:14px;margin:0"><a href="index.html">Back to all three</a></p>
+</div>
+<script>
+"use strict";
+const SIDE=()=>innerWidth<700?0:Math.min(330,innerWidth*.38);
+const cv=document.getElementById('c'),gl=cv.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true});
+if(!gl){document.body.innerHTML='<p style="padding:40px">This page needs a browser with WebGL 2.</p>';throw 0}
+const $=i=>document.getElementById(i),TAU=Math.PI*2,D=Math.PI/180;
+/* ---------- the body: joint angles over one stride, ten marks a stride, smoothed ---------- */
+function cyc(t,p){const n=t.length;p=((p%1)+1)%1*n;const i=Math.floor(p),f=p-i,a=t[(i+n-1)%n],b=t[i],c=t[(i+1)%n],d=t[(i+2)%n];return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))}
+const WALK={hip:[29,25,15,4,-6,-10,-1,17,28,31],knee:[5,17,15,9,6,12,36,60,48,16],ank:[0,-5,3,7,10,3,-16,-8,0,2]};
+const RUN={hip:[36,33,20,2,-16,-22,-6,22,44,46],knee:[20,40,38,22,16,38,82,112,88,42],ank:[4,14,20,4,-26,-24,-12,-4,2,4]};
+// tapered limb outline between two points: ra at a, rb at b
+function limb(out,a,b,ra,rb,n){const dx=b[0]-a[0],dy=b[1]-a[1],an=Math.atan2(dy,dx),m=Math.round(n*.3),c=Math.round(n*.2);
+  const P=(q,r,t)=>out.push([q[0]+r*Math.cos(an+t),q[1]+r*Math.sin(an+t)]);
+  for(let i=0;i<m;i++){const f=i/m,r=ra+(rb-ra)*f+.12*ra*Math.sin(f*Math.PI);out.push([a[0]+dx*f-Math.sin(an)*r,a[1]+dy*f+Math.cos(an)*r])}
+  for(let i=0;i<=c;i++)P(b,rb,Math.PI/2-Math.PI*i/c);
+  for(let i=m-1;i>=0;i--){const f=i/m,r=ra+(rb-ra)*f+.12*ra*Math.sin(f*Math.PI);out.push([a[0]+dx*f+Math.sin(an)*r,a[1]+dy*f-Math.cos(an)*r])}
+  for(let i=1;i<c;i++)P(a,ra,-Math.PI/2-Math.PI*i/c)}
+function shape(out,o,an,ps){const c=Math.cos(an),s=Math.sin(an);for(const p of ps)out.push([o[0]+p[0]*c-p[1]*s,o[1]+p[0]*s+p[1]*c])}
+function smoothLoop(ps,n){const r=[];for(let i=0;i<n;i++){const t=i/n;r.push([cyc(ps.map(p=>p[0]),t),cyc(ps.map(p=>p[1]),t)])}return r}
+const HEAD=smoothLoop([[-.052,-.045],[-.068,.0],[-.055,.052],[0,.075],[.050,.055],[.058,.012],[.074,-.006],[.056,-.026],[.050,-.055],[.0,-.066]],34);
+const TORSO=smoothLoop([[-.075,-.02],[-.058,.10],[-.066,.20],[-.082,.32],[-.055,.41],[.0,.435],[.045,.41],[.082,.32],[.066,.20],[.055,.10],[.060,-.02],[.0,-.055]],46);
+function person(kind,p){ // returns outline points, one list, always the same order; part tag for colour
+  const J=kind=='run'?RUN:WALK,out=[],tag=[],mark=t=>{while(tag.length<out.length)tag.push(t)};
+  let lean=kind=='run'?-11:-2.5,hipY=0;const TH=.40,SH=.40,leg=q=>{const h=cyc(J.hip,q)*D,k=cyc(J.knee,q)*D,a=cyc(J.ank,q)*D,K=[TH*Math.sin(h),-TH*Math.cos(h)],s=h-k,A=[K[0]+SH*Math.sin(s),K[1]-SH*Math.cos(s)],f=s+a;
+    const T=(x,y)=>[A[0]+x*Math.cos(f)-y*Math.sin(f),A[1]+x*Math.sin(f)+y*Math.cos(f)];return{K,A,heel:T(-.05,-.055),toe:T(.15,-.05),T}};
+  let far=leg(p+.5),near=leg(p);
+  if(kind=='wheel'){const mk=o=>{const h=o*D,K=[TH*Math.sin(h),-TH*Math.cos(h)],A=[K[0]+SH*Math.sin(h),K[1]-SH*Math.cos(h)],T=(x,y)=>[A[0]+x*Math.cos(h*.5-.6*Math.sign(o))-y*Math.sin(h*.5-.6*Math.sign(o)),A[1]+x*Math.sin(h*.5-.6*Math.sign(o))+y*Math.cos(h*.5-.6*Math.sign(o))];return{K,A,heel:T(-.05,-.055),toe:T(.15,-.05),T}};near=mk(33);far=mk(-33);lean=0}
+  if(kind=='walk')hipY=-Math.min(far.heel[1],far.toe[1],near.heel[1],near.toe[1]);
+  else hipY=.86+.055*Math.cos(TAU*(2*p-.62));
+  const H=[0,hipY],add=q=>[q[0]+H[0],q[1]+H[1]];
+  const L=lean*D,up=(x,y)=>[H[0]+x*Math.cos(L)-y*Math.sin(L),H[1]+x*Math.sin(L)+y*Math.cos(L)];
+  const arm=(q,side)=>{const s0=up(.0,.375);let a,e;if(kind=='wheel'){a=(180+side*30)*D;e=0}else if(kind=='run'){a=(-46*Math.cos(TAU*q)-8)*D;e=(96+18*Math.cos(TAU*q))*D}else{a=(-24*Math.cos(TAU*q)-3)*D;e=(17-13*Math.cos(TAU*q))*D}
+    a+=L;const E=[s0[0]+.27*Math.sin(a),s0[1]-.27*Math.cos(a)],W=[E[0]+.25*Math.sin(a+e),E[1]-.25*Math.cos(a+e)],Hn=[W[0]+.085*Math.sin(a+e*1.1),W[1]-.085*Math.cos(a+e*1.1)];
+    limb(out,s0,E,.043,.034,22);limb(out,E,W,.034,.023,20);limb(out,W,Hn,.026,.017,12)};
+  const legd=g=>{limb(out,H,add(g.K),.079,.052,34);limb(out,add(g.K),add(g.A),.054,.030,30);
+    const f=[[-.062,-.05],[-.05,.0],[-.01,.035],[.05,.0],[.13,-.03],[.165,-.052],[.05,-.062]];for(const q of smoothLoop(f,20)){out.push(add(g.T(q[0],q[1])))}};
+  arm(p+.5,-1);legd(far);mark(0);                       // far side
+  shape(out,H,L,TORSO);shape(out,up(.012,.535),L*.4+.02,HEAD);const n0=up(-.035,.41),n1=up(.03,.43);out.push(n0,up(-.03,.45),up(-.032,.48),n1,up(.028,.455),up(.03,.48));mark(1);
+  arm(p,1);legd(near);mark(2);
+  if(kind=='wheel'){const c=[H[0],H[1]+.10],t=-TAU*p,cs=Math.cos(t),sn=Math.sin(t);let lo=9;for(const q of out){const x=q[0]-c[0],y=q[1]-c[1];q[0]=x*cs-y*sn;q[1]=x*sn+y*cs;lo=Math.min(lo,q[1])}for(const q of out)q[1]-=lo}
+  return{out,tag}}
+function wolf(p){ // a bounding run: back folds and stretches, hind and fore legs in pairs
+  const out=[],tag=[],mark=t=>{while(tag.length<out.length)tag.push(t)},s=Math.sin(TAU*p),c=Math.cos(TAU*p);
+  const bend=.20*c,y0=.56+.07*Math.sin(TAU*p-.5),pit=.13*Math.sin(TAU*p+2.4);
+  const R=(x,y)=>[x*Math.cos(pit)-y*Math.sin(pit),y0+x*Math.sin(pit)+y*Math.cos(pit)];
+  const len=.36-.05*c, hipP=R(-len,-.02-bend*.32),shP=R(len*.92,-.01-bend*.22),mid=R(0,.03+bend*.30);
+  const legp=(o,a1,k1,a2,l,out0)=>{const A=a1*D,K=[o[0]+l[0]*Math.sin(A),o[1]-l[0]*Math.cos(A)],B=A+k1*D,H=[K[0]+l[1]*Math.sin(B),K[1]-l[1]*Math.cos(B)],C=B+a2*D,F=[H[0]+l[2]*Math.sin(C),H[1]-l[2]*Math.cos(C)],G=[F[0]+.07*Math.cos(C*.6),F[1]+.07*Math.sin(C*.6)];
+    limb(out,o,K,out0?.095:.082,.047,30);limb(out,K,H,.045,.023,24);limb(out,H,F,.022,.019,18);limb(out,F,G,.022,.015,12)};
+  const hind=q=>{const w=Math.cos(TAU*q),v=Math.sin(TAU*q);return[14+42*w+4,-58+24*w*.6-26*Math.max(0,-v),44-10*w+18*Math.max(0,-v)]};
+  const fore=q=>{const w=Math.cos(TAU*q),v=Math.sin(TAU*q);return[4-44*w,-8-46*Math.max(0,v)-14*w*.3,6-38*Math.max(0,v)]};
+  let h=hind(p-.07),f=fore(p+.05);legp(hipP,h[0],h[1],h[2],[.21,.20,.15],1);legp(shP,f[0],f[1],f[2],[.20,.20,.11],0);mark(0);
+  // body, neck, head, tail as one closed line
+  const N=(o,x,y,a)=>[o[0]+x*Math.cos(a)-y*Math.sin(a),o[1]+x*Math.sin(a)+y*Math.cos(a)],nod=pit*.5+.10*s,hd=N(shP,.235,.165,nod);
+  const body=[N(hipP,-.09,.03,pit),N(hipP,-.03,.115,pit),[mid[0]-.08,mid[1]+.105],[mid[0]+.10,mid[1]+.115],N(shP,-.02,.145,pit),N(shP,.10,.185,nod),N(shP,.16,.10,nod),N(shP,.12,-.03,pit),N(shP,.03,-.12,pit),[mid[0]+.12,mid[1]-.125],[mid[0]-.10,mid[1]-.055],N(hipP,-.02,-.07,pit)];
+  out.push(...smoothLoop(body,64));
+  const head=[[-.10,.035],[-.06,.075],[-.055,.135],[-.015,.078],[.03,.055],[.075,.03],[.145,.015],[.15,-.018],[.08,-.035],[.0,-.05],[-.07,-.05]];for(const q of smoothLoop(head,40))out.push(N(hd,q[0],q[1],nod-.22));
+  const t0=N(hipP,-.085,.055,pit),wv=.55*Math.sin(TAU*p-1.6),t1=N(t0,-.17,-.02+.05*wv,pit),t2=N(t1,-.17,-.02+.11*wv,pit);limb(out,t0,t1,.030,.047,24);limb(out,t1,t2,.045,.010,24);mark(1);
+  h=hind(p);f=fore(p+.12);legp(hipP,h[0],h[1],h[2],[.21,.20,.15],1);legp(shP,f[0],f[1],f[2],[.20,.20,.11],0);mark(2);
+  return{out,tag}}
+/* ---------- threads ---------- */
+const SEG=600;let K=0,moveName='walk';
+const CFG={walk:{n:9,h:.64},run:{n:6,h:.64},wheel:{n:3,h:.58},wolf:{n:5,h:.86}},R0=1.22,TILT=.62; // TILT turns the figure from facing outward toward facing along its path
+function threads(kind){const cf=CFG[kind],rows=[];let tag;
+  for(let j=0;j<SEG;j++){const f=kind=='wolf'?wolf(j/SEG*cf.n):person(kind,j/SEG*cf.n);rows.push(f.out);tag=f.tag}
+  K=rows[0].length;const d=new Float32Array((SEG+1)*K*4);
+  for(let k=0;k<K;k++)for(let j=0;j<=SEG;j++){const q=rows[j%SEG][k],b=j/SEG*TAU,s=cf.h,x=q[0]*s,c=Math.cos(b),n=Math.sin(b),fx=-n*Math.cos(TILT)+c*Math.sin(TILT)*0,ca=Math.cos(TILT),sa=Math.sin(TILT);
+    // forward direction = part along the ring, part outward
+    const dx=-n*ca+c*sa,dz=c*ca+n*sa,i=(k*(SEG+1)+j)*4;d[i]=c*R0+x*dx;d[i+1]=q[1]*s;d[i+2]=n*R0+x*dz;d[i+3]=tag[k]}
+  return d}
+function prog(v,f){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const o=gl.createShader(t);gl.shaderSource(o,'#version 300 es\nprecision highp float;precision highp int;\n'+s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);gl.attachShader(p,o)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw gl.getProgramInfoLog(p);const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const a=gl.getActiveUniform(p,i).name;u[a]=gl.getUniformLocation(p,a)}return{p,u}}
+const LIT=`uniform float uSpin,uN,uW; float lit(float b){ float a=(b+uSpin)*uN/6.2831853; a=abs(fract(a+.5)-.5)*6.2831853/uN*${R0.toFixed(2)}; return exp(-a*a/(uW*uW)); }`;
+const thr=prog(`${LIT} uniform sampler2D uD; uniform mat4 uM; uniform vec2 uRes; uniform float uFat,uMir; flat out float fTag; out float vB,vS,vZ; out float vY;
+vec4 P(int k,int j){ return texelFetch(uD,ivec2(j,k),0); }
+void main(){ int j=gl_InstanceID%${SEG}, k=gl_InstanceID/${SEG}; vec4 a=P(k,j),b=P(k,j+1); if(uMir>.5){a.y=-a.y;b.y=-b.y;}
+  vec4 A=uM*vec4(a.xyz,1),B=uM*vec4(b.xyz,1); float e=float(gl_VertexID&1); float s=float(gl_VertexID>>1)*2.-1.; vec4 q=e<.5?A:B; vec2 d=(B.xy/B.w-A.xy/A.w)*uRes; float l=max(length(d),1e-3); d/=l; vec2 n=vec2(-d.y,d.x);
+  float w=max(uFat*uRes.y/q.w,1.1)*(uMir>.5?1.:1.+1.1*lit((float(j)+e)/${SEG}.*6.2831853)); q.xy+=(n*s*w+d*(e*2.-1.)*.4)/uRes*q.w*1.; gl_Position=q; vS=s; vB=(float(j)+e)/${SEG}.*6.2831853; fTag=a.w; vZ=q.w; vY=abs(a.y); }`,
+`${LIT} in float vB,vS,vZ,vY; flat in float fTag; uniform float uDim,uMir; out vec4 o;
+void main(){ float L=lit(vB); float e=1.-vS*vS*.75; vec3 body=fTag<.5?vec3(.30,.62,.95):(fTag<1.5?vec3(.86,.97,1.):vec3(1.,.90,.72)); vec3 hot=body*(fTag<.5?1.5:2.3);
+  float dep=smoothstep(4.6,1.9,vZ); vec3 c=vec3(.085,.15,.21)*uDim*(.12+1.25*dep*dep)*e + hot*L*e; float m=uMir>.5?.16*exp(-vY*3.2):1.; o=vec4(c*m,1); }`);
+const flo=prog(`layout(location=0) in vec2 a; uniform mat4 uM; out vec2 p; void main(){p=a*5.;gl_Position=uM*vec4(p.x,0.,p.y,1);}`,
+`${LIT} in vec2 p; uniform float uDim; out vec4 o; float h(vec2 q){return fract(sin(dot(q,vec2(12.9,78.2)))*43758.5);} float n2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+void main(){ float r=length(p),b=atan(p.y,p.x); float st=.6+.4*n2(p*7.)+.25*n2(p*40.); vec3 c=vec3(.012,.017,.022)*st*smoothstep(2.9,.5,r)+vec3(.002,.003,.005)*smoothstep(.5,2.9,r); float ring=smoothstep(.02,.0,abs(r-1.72))+smoothstep(.02,0.,abs(r-.62)); c+=vec3(.02,.03,.036)*ring;
+  float inn=smoothstep(.62,.70,r)*smoothstep(1.74,1.66,r);
+  // where the sheet of light meets the floor
+  const float R=${R0.toFixed(2)},ca=${Math.cos(TILT).toFixed(4)},sa=${Math.sin(TILT).toFixed(4)}; float t=-R*sa+sqrt(max(0.,R*R*sa*sa+r*r-R*R)); float bb=b-atan(t*ca,R+t*sa); float a=(bb+uSpin)*uN/6.2831853; float off=(fract(a+.5)-.5)*6.2831853/uN; float q=off*R; inn=smoothstep(.55,.45,abs(t))*step(R*ca,r); float w=max(uW,.006); c+=vec3(.34,.42,.46)*exp(-q*q/(w*w))*inn*st*.8/(1.+uW*6.); c+=vec3(.05,.075,.09)*exp(-abs(q)*7.)*inn*st/(1.+uN*.12);
+  o=vec4(c,1);} `);
+const she=prog(`layout(location=0) in vec2 a; uniform mat4 uM; uniform float uB; out vec2 q; void main(){ q=a; float t=a.x*.52; vec2 c=vec2(cos(uB),sin(uB)),f=vec2(-c.y,c.x)*${Math.cos(TILT).toFixed(4)}+c*${Math.sin(TILT).toFixed(4)}; vec2 g=c*${R0.toFixed(2)}+f*t; gl_Position=uM*vec4(g.x,(a.y*.5+.5)*1.35,g.y,1);} `,
+`in vec2 q; out vec4 o; uniform float uG; void main(){ float y=q.y*.5+.5; float e=smoothstep(1.,.6,abs(q.x)); o=vec4(vec3(.020,.032,.040)*uG*e*mix(.5,1.,y)*smoothstep(1.,.8,y),1);} `);
+const post=prog(`layout(location=0) in vec2 a; out vec2 v; void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}`,`in vec2 v; uniform sampler2D uT; uniform vec2 uS; uniform float uMode; out vec4 o;
+void main(){ if(uMode<1.5){ vec3 c=vec3(0); float w=0.; for(int i=-7;i<=7;i++){float g=exp(-float(i*i)/18.); vec3 t=texture(uT,v+uS*float(i)).rgb; if(uMode<.5)t=max(t-.35,0.); c+=t*g; w+=g;} o=vec4(c/w,1);} else o=vec4(texture(uT,v).rgb*uS.x,1); }`);
+const fin=prog(`layout(location=0) in vec2 a; out vec2 v; void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}`,`in vec2 v; uniform sampler2D uT,uB; out vec4 o; void main(){ vec3 c=texture(uT,v).rgb+texture(uB,v).rgb*1.25; c=1.-exp(-c*1.25); vec2 q=v-.5; c*=1.-dot(q,q)*.7; c=pow(max(c,0.),vec3(.4545)); vec3 z=fract(gl_FragCoord.xyx*.1031); z+=dot(z,z.yzx+33.33); c+=(fract((z.x+z.y)*z.z)-.5)/255.; o=vec4(c,1);} `);
+const tri=gl.createVertexArray();gl.bindVertexArray(tri);{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0)}
+const none=gl.createVertexArray(),dt=gl.createTexture();
+const hdr=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+function setMove(m){moveName=m;const d=threads(m);gl.bindTexture(gl.TEXTURE_2D,dt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,SEG+1,K,0,gl.RGBA,gl.FLOAT,d);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST)}
+let W=0,H=0,T={};
+function target(w,h){const t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,hdr?gl.RGBA16F:gl.RGBA8,w,h,0,gl.RGBA,hdr?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f,w,h}}
+function size(){const d=Math.min(devicePixelRatio||1,1.5),w=Math.round(innerWidth*d),h=Math.round(cv.clientHeight*d);if(w==W&&h==H)return;for(const k in T){gl.deleteTexture(T[k].t);gl.deleteFramebuffer(T[k].f)}W=cv.width=w;H=cv.height=h;T={m:target(w,h),a:target(w>>2,h>>2),b:target(w>>2,h>>2)}}
+let yaw=.55,tip=.30,dist=3.35,spin=0,last=performance.now(),drag=null,idle=true;
+function matrix(){const f=2.05,as=W/H,cy=Math.cos(yaw),sy=Math.sin(yaw),ct=Math.cos(tip),st=Math.sin(tip),side=SIDE()/innerWidth;
+  // view = turn, tip, push back; then perspective, shifted left of the panel
+  const V=[cy,sy*st,-sy*ct*-1,0, 0,ct,st*-1*-1,0, sy,-cy*st,cy*ct*-1*-1,0, 0,0,0,1];
+  const r=[cy,0,-sy],u=[-sy*st,ct,-cy*st],b=[sy*ct,st,cy*ct],ty=-.30; const e=(v)=>v[1]*ty;
+  const zn=.1,zf=30,A=(zf+zn)/(zn-zf),B=2*zf*zn/(zn-zf),sh=-side*.92;
+  const m=new Float32Array(16);for(let i=0;i<3;i++){const X=r[i]*f/as,Y=u[i]*f,Z=b[i];m[i*4]=X-sh*Z;m[i*4+1]=Y;m[i*4+2]=A*Z;m[i*4+3]=-Z}
+  const tx=e(r),tyy=e(u),tz=e(b)-dist;m[12]=tx*f/as-sh*tz;m[13]=tyy*f;m[14]=A*tz+B;m[15]=-tz;return m}
+const lu=(u,n,w)=>{gl.uniform1f(u.uSpin,spin);gl.uniform1f(u.uN,n);gl.uniform1f(u.uW,w)};
+function frame(now){size();const dt_=Math.min(.05,(now-last)/1000);last=now;const n=+$('s1').value,w=.0045*Math.pow(+$('s2').value,1.05)*1.6,dim=Math.pow(+$('s4').value,1.6)*4.2,cf=CFG[moveName];
+  // one stride takes about one second at speed 1, whichever move it is
+  spin-=dt_*(+$('s3').value)*TAU/cf.n*(moveName=='wolf'?1.5:moveName=='run'?1.3:moveName=='wheel'?.5:.85);if(idle)yaw+=dt_*.05;
+  const M=matrix();gl.bindFramebuffer(gl.FRAMEBUFFER,T.m.f);gl.viewport(0,0,W,H);gl.clearColor(.002,.003,.005,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.disable(gl.BLEND);
+  gl.useProgram(flo.p);gl.uniformMatrix4fv(flo.u.uM,false,M);lu(flo.u,n,w);gl.bindVertexArray(tri);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+  if(w<.3){gl.useProgram(she.p);gl.uniformMatrix4fv(she.u.uM,false,M);gl.uniform1f(she.u.uG,1/Math.sqrt(n));for(let i=0;i<n;i++){gl.uniform1f(she.u.uB,-spin+i*TAU/n);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}
+  gl.useProgram(thr.p);gl.uniformMatrix4fv(thr.u.uM,false,M);lu(thr.u,n,w);gl.uniform2f(thr.u.uRes,W,H);gl.uniform1f(thr.u.uFat,.0052);gl.uniform1f(thr.u.uDim,dim);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dt);gl.uniform1i(thr.u.uD,0);gl.bindVertexArray(none);
+  for(const mir of[1,0]){gl.uniform1f(thr.u.uMir,mir);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,SEG*K)}
+  gl.disable(gl.BLEND);gl.bindVertexArray(tri);gl.useProgram(post.p);gl.uniform1i(post.u.uT,0);
+  const pass=(src,dst,m,sx,sy)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,dst.f);gl.viewport(0,0,dst.w,dst.h);gl.bindTexture(gl.TEXTURE_2D,src.t);gl.uniform1f(post.u.uMode,m);gl.uniform2f(post.u.uS,sx,sy);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
+  pass(T.m,T.a,0,1/T.a.w,0);pass(T.a,T.b,1,0,1/T.a.h);pass(T.b,T.a,1,1.6/T.a.w,0);pass(T.a,T.b,1,0,1.6/T.a.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.useProgram(fin.p);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,T.b.t);gl.uniform1i(fin.u.uB,1);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.m.t);gl.uniform1i(fin.u.uT,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  requestAnimationFrame(frame)}
+cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];idle=false;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.006;tip=Math.max(.03,Math.min(1.45,tip+(e.clientY-drag[1])*.005));drag=[e.clientX,e.clientY]});
+addEventListener('pointerup',()=>drag=null);
+cv.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(1.9,Math.min(6,dist*Math.exp(e.deltaY*.001)))},{passive:false});
+const names=()=>{$('v1').textContent=$('s1').value;const t=+$('s2').value;$('v2').textContent=t<2?'a hair':t<8?'a finger':t<40?'a hand':'the whole room';$('v3').textContent=(+$('s3').value==0?'still':(+$('s3').value).toFixed(2));$('v4').textContent=Math.round($('s4').value*100)+'%'};
+for(const i of['s1','s2','s3','s4'])$(i).addEventListener('input',names);
+$('moves').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m)return;for(const b of $('moves').children)b.classList.toggle('on',b===e.target);setMove(m)});
+names();setMove('walk');requestAnimationFrame(frame);
+</script>
+</body>
+</html>

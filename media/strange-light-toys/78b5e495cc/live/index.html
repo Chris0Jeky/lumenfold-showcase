@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three strange corners</title>
+<style>
+  :root{--ink:#ece4d3;--soft:#b9ad96;--line:#372f24;--gold:#dcab5f}
+  body{margin:0;background:#100d0a;color:var(--ink);font:17px/1.55 Georgia,"Iowan Old Style",serif}
+  main{max-width:1180px;margin:0 auto;padding:44px 28px 70px}
+  h1{font-size:46px;line-height:1.05;font-weight:normal;margin:0 0 10px}
+  .lead{max-width:640px;color:var(--soft);margin:0 0 34px;font-size:18px}
+  h2{font-weight:normal;font-size:27px;margin:54px 0 6px}
+  h3{font-weight:normal;font-size:23px;line-height:1.2;margin:14px 0 6px}
+  p{margin:0 0 8px} a{color:var(--gold)} a:focus-visible,canvas:focus-visible{outline:2px solid #ffe2ab;outline-offset:3px}
+  .toys{display:grid;grid-template-columns:1.25fr 1fr;gap:26px}
+  .toys article:first-child{grid-row:span 2}
+  .toys a.pic{display:block;border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/10}
+  .toys article:first-child a.pic{aspect-ratio:1/1.12}
+  .toys img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s}
+  .toys a.pic:hover img{transform:scale(1.035)}
+  .play{display:inline-block;background:var(--gold);color:#1d1206;text-decoration:none;border-radius:6px;padding:6px 16px;margin:4px 0 6px}
+  .play:hover{background:#f0c57f}
+  .src{font-size:15px;color:var(--soft)}
+  .seven{display:grid;grid-template-columns:repeat(2,1fr);gap:40px 34px;margin-top:18px}
+  .seven canvas{width:100%;aspect-ratio:16/10;display:block;border-radius:8px;background:#000;cursor:pointer}
+  .seven article:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;column-gap:34px;align-content:start;grid-template-rows:auto auto auto 1fr}
+  .seven article:last-child canvas{grid-row:1/span 4}
+  .seven article:last-child>:not(canvas){grid-column:2;margin-top:0}
+  .seven article:last-child>h3{margin-top:10px}
+  .hint{font-size:14px;color:var(--soft);margin:7px 0 0}
+  .also{border-top:1px solid var(--line);margin-top:56px;padding-top:18px;color:var(--soft);font-size:16px;max-width:860px}
+  @media(max-width:820px){.toys,.seven{grid-template-columns:1fr}.seven article:last-child{display:block}h1{font-size:36px}}
+  @media(prefers-reduced-motion:reduce){.toys img{transition:none}}
+</style>
+</head>
+<body><main>
+<h1>Three strange corners</h1>
+<p class="lead">Three light tricks to play with. Pick one and press Play.</p>
+
+<section class="toys">
+<article>
+  <a class="pic" href="1-scratches.html"><img src="pictures/1-scratches.jpg" alt="A castle of light standing inside a scratched steel plate"></a>
+  <h3>1. The castle in the scratches</h3>
+  <p>Take flat metal and scratch curves in it, nothing more, and a solid castle stands inside it and turns as the lamp moves. Each scratch shines at one spot, and how far that spot slides tells your eye how deep it lies.</p>
+  <p><a class="play" href="1-scratches.html">Play</a></p>
+</article>
+<article>
+  <a class="pic" href="2-ring.html"><img src="pictures/2-ring.jpg" alt="Five walking figures of light cut out of a woven ring"></a>
+  <h3>2. The walk baked into a ring</h3>
+  <p>A still basket of threads holds a whole walk, because each place on the ring is one moment. Cut it with a thin blade of light and a person walks out of it.</p>
+  <p><a class="play" href="2-ring.html">Play</a></p>
+</article>
+<article>
+  <a class="pic" href="3-mirror.html"><img src="pictures/3-mirror.jpg" alt="A blank bronze mirror throwing a tree and a moon onto a wall"></a>
+  <h3>3. The mirror with a secret</h3>
+  <p>A blank bronze mirror throws a picture onto the wall. Dents shallower than a hair is thick gather the light, and you can draw your own.</p>
+  <p><a class="play" href="3-mirror.html">Play</a></p>
+</article>
+</section>
+
+</main>
+</body>
+</html>
