@@ -1,0 +1,18 @@
+{
+  "tier": 2,
+  "name": "daily-driver",
+  "authority": {
+    "push": "free",
+    "merge": "human-only"
+  },
+  "flags": {
+    "sensitive_data": false,
+    "wave_mode": false,
+    "dormant_production": false,
+    "relaxed_work_loss_guards": false
+  },
+  "floor_wiring": "none",
+  "human_todo": null,
+  "last_reviewed": "2026-12-18",
+  "notes": "PUBLIC repository and live GitHub Pages site (main /, legacy build): every push deploys, and a public leak is irreversible. T2 for the deploy and its public audience. The site is generated: write it only through Lumenfold's tools/press/push.py (agent-verdict-gated build, live-page check, revert on a failed check), never by hand; merge is human-only because the press pushes and never merges, so no PR route may publish around it. Dot-paths such as this file are outside the press mirror (it never deletes or compares them) and are the one exception, changed by a PR the owner merges. Commit only with the noreply identity (59696583+Chris0Jeky@users.noreply.github.com): this machine's default git identity is private (site/PUBLISH.md in the Lumenfold lab). Never commit secrets, personal paths, unpublished lab material or unlicensed third-party media. History scanned clean by gitleaks on 2026-12-18 (63 commits). Declared 2026-12-18 by the estate conformance sweep (tier-missing)."
+}
